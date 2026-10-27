@@ -45,5 +45,13 @@ if not isDir(sys_prefs) then
               "Please run the setup script to install Julia " .. version .. ".")
 end
 setenv("JULIA_LOAD_PATH", "@:@v#.#:@stdlib:" .. sys_prefs)
+
+-- MPI.jl cannot query MPICH for GPU support and would report has_cuda()=false;
+-- the system MPICH is built with CUDA, so assert it.
+setenv("JULIA_MPI_HAS_CUDA", "1")
+-- MPICH's intra-node GPU IPC path takes CUDA IPC handles on the send buffer,
+-- which fails on CUDA.jl's default stream-ordered memory pool (segfault in
+-- MPIDI_GPU_ipc_handle_map). Fall back to plain cudaMalloc.
+setenv("JULIA_CUDA_MEMORY_POOL", "none")
 local tmpdir = pathJoin(julia_depot, "tmp")
 
