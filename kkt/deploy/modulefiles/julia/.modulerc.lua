@@ -1,4 +1,4 @@
--- Keep `module load julia` on 1.12 even though 1.13 is installed. Lmod would
--- otherwise pick the numerically highest version. Promote 1.13 here once
--- CUDA.jl and CUDA-aware MPI.jl are confirmed to work on it.
-module_version("julia/1.12", "default")
+-- Pin the default explicitly so `module load julia` does not move when a new
+-- minor is deployed. 1.13 is the default on kkt: CUDA.jl 6.5 and CUDA-aware
+-- MPI.jl 0.20.29 were verified on Julia 1.13.3 against MPICH 4.3.2 (2026-10-27).
+module_version("julia/1.13", "default")
