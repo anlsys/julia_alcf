@@ -42,6 +42,44 @@ if ! strings "$HDF5_ROOT/lib/libhdf5.so" | grep -q "Parallel HDF5: ON"; then
 fi
 echo "Using HDF5: $HDF5_ROOT"
 
+# IGC (the GPU kernel compiler) that oneAPI.jl compiles with. The NEO runtime stays the
+# system LTS one in /usr/lib64 (25.18); only the compiler libraries are taken from IGC_LIBDIR.
+# Default: the newer IGC of the intel_gpu_umd_aicoe module (IGC 2.34 on the same NEO 25.18,
+# the combination that module itself provides) when that module is loaded at deploy time,
+# else the system IGC (2.11.43). Set IGC_LIBDIR to override.
+#
+# The libigc_jll preferences make Julia dlopen these libraries by absolute path at package
+# load, before NEO dlopens "libigc.so.2" by soname, so the choice made here wins over
+# whatever LD_LIBRARY_PATH says at run time; users need not load the aicoe module.
+if [ -z "${IGC_LIBDIR:-}" ]; then
+    IGC_LIBDIR=/usr/lib64
+    if [[ ":${LOADEDMODULES:-}:" == *":intel_gpu_umd_aicoe/"* ]]; then
+        IFS=: read -ra ld_dirs <<< "${LD_LIBRARY_PATH:-}"
+        for d in "${ld_dirs[@]}"; do
+            if [ -f "$d/libigc.so.2" ]; then IGC_LIBDIR=$d; break; fi
+        done
+        if [ "$IGC_LIBDIR" = /usr/lib64 ]; then
+            echo "ERROR: intel_gpu_umd_aicoe is loaded but no libigc.so.2 found on LD_LIBRARY_PATH." >&2
+            exit 1
+        fi
+    fi
+fi
+for lib in libigc.so.2 libigdfcl.so.2 libiga64.so.2; do
+    if [ ! -f "$IGC_LIBDIR/$lib" ]; then
+        echo "ERROR: $IGC_LIBDIR/$lib not found (IGC_LIBDIR='$IGC_LIBDIR')." >&2
+        exit 1
+    fi
+done
+# libigdfcl loads the OpenCL front end by soname (libopencl-clang.so.15 for IGC 2.11,
+# .so.16 for IGC 2.34); it is symlinked into Julia's lib directory, which the julia
+# modulefile puts on LD_LIBRARY_PATH.
+OPENCL_CLANG=$(readelf -d "$IGC_LIBDIR/libigdfcl.so.2" | sed -n 's/.*NEEDED.*\[\(libopencl-clang\.so[.0-9]*\)\].*/\1/p')
+if [ -z "$OPENCL_CLANG" ] || [ ! -f "$IGC_LIBDIR/$OPENCL_CLANG" ]; then
+    echo "ERROR: cannot find the opencl-clang library libigdfcl needs ('$OPENCL_CLANG') in $IGC_LIBDIR." >&2
+    exit 1
+fi
+echo "Using IGC: $(readlink -f "$IGC_LIBDIR/libigc.so.2") ($OPENCL_CLANG)"
+
 # Create Julia depot directory
 rm -rf $JULIA_DEPOT_PATH/*
 mkdir -p $JULIA_DEPOT_PATH
@@ -83,12 +121,12 @@ for JULIA_MINOR in "${!JULIA_VERSIONS[@]}"; do
 
     # Create symbolic links to system libraries in Julia's lib directory
     echo "Creating symbolic links to system libraries..."
-    ln -sf /usr/lib64/libiga64.so.2 $JULIA_DEPOT_PATH/julia_binaries/julia-$JULIA_MINOR/lib/libiga64.so
-    ln -sf /usr/lib64/libigc.so.2 $JULIA_DEPOT_PATH/julia_binaries/julia-$JULIA_MINOR/lib/libigc.so
-    ln -sf /usr/lib64/libigdfcl.so.2 $JULIA_DEPOT_PATH/julia_binaries/julia-$JULIA_MINOR/lib/libigdfcl.so
+    ln -sf $IGC_LIBDIR/libiga64.so.2 $JULIA_DEPOT_PATH/julia_binaries/julia-$JULIA_MINOR/lib/libiga64.so
+    ln -sf $IGC_LIBDIR/libigc.so.2 $JULIA_DEPOT_PATH/julia_binaries/julia-$JULIA_MINOR/lib/libigc.so
+    ln -sf $IGC_LIBDIR/libigdfcl.so.2 $JULIA_DEPOT_PATH/julia_binaries/julia-$JULIA_MINOR/lib/libigdfcl.so
     ln -sf /usr/lib64/intel-opencl/libigdrcl.so $JULIA_DEPOT_PATH/julia_binaries/julia-$JULIA_MINOR/lib/libigdrcl.so
-    ln -sf /usr/lib64/libopencl-clang.so.15 $JULIA_DEPOT_PATH/julia_binaries/julia-$JULIA_MINOR/lib/libopencl-clang.so
-    ln -sf /usr/lib64/libopencl-clang.so.15 $JULIA_DEPOT_PATH/julia_binaries/julia-$JULIA_MINOR/lib/libopencl-clang.so.15
+    ln -sf $IGC_LIBDIR/$OPENCL_CLANG $JULIA_DEPOT_PATH/julia_binaries/julia-$JULIA_MINOR/lib/libopencl-clang.so
+    ln -sf $IGC_LIBDIR/$OPENCL_CLANG $JULIA_DEPOT_PATH/julia_binaries/julia-$JULIA_MINOR/lib/$OPENCL_CLANG
 
     echo "Julia $JULIA_VERSION installed successfully."
 done

@@ -23,7 +23,7 @@ libigdgmm_path = "/usr/lib64/libigdgmm.so"
 libiga_path = "USER_DEPOT/lib/libiga64.so"
 libigc_path = "USER_DEPOT/lib/libigc.so"
 libigdfcl_path = "USER_DEPOT/lib/libigdfcl.so"
-libopencl_clang_path = "USER_DEPOT/lib/libopencl-clang.so.15"
+libopencl_clang_path = "USER_DEPOT/lib/libopencl-clang.so"
 
 [oneAPI_Level_Zero_Loader_jll]
 libze_loader_path = "/usr/lib64/libze_loader.so"
